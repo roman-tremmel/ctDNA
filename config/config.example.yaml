@@ -77,13 +77,29 @@ qc:
   min_total_reads: 20000  # paper's assay target was >=90,000 reads/sample
 
 # Arms excluded from either pipeline's aneuploidy score: acrocentric short
-# arms (too few LINE-1 elements to quantify reliably) and chrY.
+# arms (too few LINE-1 elements to quantify reliably), chrY, and chrX.
+#
+# chrX is excluded because of a donor-sex confound observed in WALDO
+# (call_aneuploidy.py/calibrate_threshold.py - the only scripts that read
+# this list): its within-sample test estimates each window's expected
+# value from the SAME sample's own autosomal windows, so a 46,XY sample's
+# single X copy vs. a 46,XX sample's two copies shows up as a large,
+# sample-sex-dependent (not tumor-dependent) shift on chrXp/chrXq,
+# unrelated to aneuploidy. mFAST-SeqS's between-sample panel-of-normals
+# Z-score was NOT observed to have this problem (a mixed-sex control
+# panel's chrX mean/SD already absorbs the normal male/female spread) -
+# but it doesn't read this key at all: its arm exclusion comes from the
+# "excluded" column baked into chrom_arms.hg38.bed, a separate, static,
+# repo-shipped file. So adding chrXp/chrXq here affects WALDO only, which
+# is exactly where the effect was seen.
 excluded_arms:
   - chr13p
   - chr14p
   - chr15p
   - chr21p
   - chr22p
+  - chrXp
+  - chrXq
   - chrYp
   - chrYq
 
