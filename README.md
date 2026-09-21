@@ -100,6 +100,51 @@ a complete "How to run" section at the bottom with the exact commands
 ([`mfast-seqs/README.md`](mfast-seqs/README.md#how-to-run),
 [`waldo/README.md`](waldo/README.md#how-to-run)) - start there.
 
+## Quality control: ruling out alignment/PCR-duplication artifacts
+
+Both pipelines produce a coordinate-sorted, indexed `<sample>.sorted.bam`
+per sample (`align_reads.sh`, identical in both). Before trusting an
+outlier aneuploidy result as biological, it's worth checking whether it
+could instead be explained by that sample's mapping rate or PCR
+duplicate rate standing out from the rest of the batch. `qc/` (a
+third, independently-usable directory alongside `mfast-seqs/` and
+`waldo/`) runs `samtools flagstat` + `samtools markdup -s` per sample
+and compares mapping rate and duplicate rate across the batch, flagging
+anything more than 2 SD from the mean.
+
+**1. Run flagstat + markdup for every sample (needs each sample's BAM
+already produced by either pipeline's `run_pipeline_array.sbatch`):**
+
+```bash
+sbatch --array=1-$(wc -l < "$RUNDIR/samples.tsv") \
+  --export=ALL,CONDA_ROOT="$CONDA_ROOT",CONDA_ENV_PATH="$CONDA_ENV_PATH" \
+  --output="$RUNDIR/logs/%x_%A_%a.out" --error="$RUNDIR/logs/%x_%A_%a.err" \
+  "$REPO/qc/compare_bam_qc_array.sbatch" \
+  "$RUNDIR/samples.tsv" "$RUNDIR/results" "$RUNDIR/qc"
+```
+
+This produces `$RUNDIR/qc/<sample>.flagstat.txt` and
+`$RUNDIR/qc/<sample>.markdup.txt` for every sample (honoring
+`samples.tsv`'s group-prefix column the same way as either pipeline's
+array job).
+
+**2. Summarize and compare across the batch:**
+
+```bash
+sbatch --export=ALL,CONDA_ROOT="$CONDA_ROOT",CONDA_ENV_PATH="$CONDA_ENV_PATH" \
+  --output="$RUNDIR/logs/%x_%j.out" --error="$RUNDIR/logs/%x_%j.err" \
+  "$REPO/qc/run_step.sbatch" \
+  python3 "$REPO/qc/summarize_bam_qc.py" \
+  --qc-dir "$RUNDIR/qc" --out "$RUNDIR/qc/qc_summary.tsv"
+```
+
+Prints a table (mapping rate, duplicate rate per sample) and flags any
+sample more than 2 SD from the batch mean on either metric. A clean
+result here (no outliers) doesn't prove a signal is real, but it does
+rule out the most common *technical* alternative explanation - a sample
+with normal mapping/duplicate rates got its aneuploidy score from its
+actual read depth distribution, not from an alignment problem.
+
 ## Running on an air-gapped / offline HPC cluster
 
 Neither pipeline's analysis scripts make any network calls - once a
@@ -143,6 +188,7 @@ machine than the offline cluster if needed:
 config/       shared config template (config.example.yaml) for both pipelines
 mfast-seqs/   arm-level, between-sample panel-of-normals pipeline
 waldo/        window/cluster-based, within-sample pipeline + SVM layer
+qc/           BAM-level QC (mapping rate, PCR duplicate rate) shared by both
 ```
 
 Each pipeline has its own `scripts/`, `resources/`, `tests/`, and
