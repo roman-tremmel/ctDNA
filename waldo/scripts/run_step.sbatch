@@ -20,7 +20,7 @@
 #     "$REPO/waldo/scripts/run_step.sbatch" \
 #     python3 "$REPO/waldo/scripts/build_window_clusters.py" \
 #     --counts "$RUNDIR"/results/control_*/control_*.window_counts.tsv \
-#     --mean-p-threshold 0.05 --var-p-threshold 0.05 \
+#     --config "$RUNDIR/config.yaml" \
 #     --out "$RUNDIR/results/clusters.tsv"
 #
 # See ../README.md "How to run" for the full sequence.

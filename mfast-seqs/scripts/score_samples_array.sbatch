@@ -26,7 +26,11 @@
 #     --output="$RUNDIR/logs/%x_%A_%a.out" --error="$RUNDIR/logs/%x_%A_%a.err" \
 #     "$REPO/mfast-seqs/scripts/score_samples_array.sbatch" \
 #     "$RUNDIR/samples.tsv" "$RUNDIR/results" "$RUNDIR/results/baseline.tsv" \
-#     5.0 "$REPO/mfast-seqs/scripts"
+#     "$RUNDIR/config.yaml" "$REPO/mfast-seqs/scripts"
+#
+# The cutoff comes from score.high_cutoff in config.yaml (not a separate
+# positional argument) - one place to change it, matching every other
+# pipeline setting.
 set -eo pipefail
 CONDA_ROOT="${CONDA_ROOT:-$HOME/miniforge3}"
 CONDA_ENV_NAME="${CONDA_ENV_NAME:-ctdna-aneuploidy}"
@@ -35,11 +39,11 @@ CONDA_ENV_PATH="${CONDA_ENV_PATH:-$CONDA_ROOT/envs/$CONDA_ENV_NAME}"
 SAMPLE_SHEET="$1"
 RESULTS_DIR="$2"
 BASELINE="$3"
-CUTOFF="$4"
+CONFIG="$4"
 SCRIPT_DIR="$5"
 if [[ -z "$SCRIPT_DIR" || ! -f "$SCRIPT_DIR/compute_aneuploidy_score.py" ]]; then
   echo "ERROR: 5th argument must be the mfast-seqs/scripts directory (got '$SCRIPT_DIR')" >&2
-  echo "e.g. sbatch ... score_samples_array.sbatch samples.tsv results baseline.tsv 5.0 \"\$REPO/mfast-seqs/scripts\"" >&2
+  echo "e.g. sbatch ... score_samples_array.sbatch samples.tsv results baseline.tsv config.yaml \"\$REPO/mfast-seqs/scripts\"" >&2
   exit 1
 fi
 
@@ -73,5 +77,5 @@ echo "[task $SLURM_ARRAY_TASK_ID] scoring $SAMPLE_ID"
 python3 "$SCRIPT_DIR/compute_aneuploidy_score.py" \
   --counts "$RESULTS_DIR/$SAMPLE_ID/$SAMPLE_ID.arm_counts.tsv" \
   --baseline "$BASELINE" \
-  --cutoff "$CUTOFF" \
+  --config "$CONFIG" \
   --out "$RESULTS_DIR/$SAMPLE_ID.aneuploidy.tsv"

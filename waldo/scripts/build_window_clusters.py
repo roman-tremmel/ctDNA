@@ -38,24 +38,46 @@ import pandas as pd
 from scipy import stats
 
 
+def load_config(config_path):
+    if not config_path:
+        return {}
+    import yaml
+    with open(config_path) as fh:
+        return yaml.safe_load(fh) or {}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--counts", nargs="+", required=True,
                      help="window_counts.tsv files from count_reads_by_window.py, "
                           "one per euploid reference sample (paper found 7 sufficient)")
-    ap.add_argument("--mean-p-threshold", type=float, default=0.05,
+    ap.add_argument("--config",
+                     help="config.yaml to read clustering.mean_p_threshold/"
+                          "var_p_threshold defaults from - CLI flags below "
+                          "override it if both are given")
+    ap.add_argument("--mean-p-threshold", type=float, default=None,
                      help="paired t-test p-value above which two windows' means "
-                          "are considered indistinguishable")
-    ap.add_argument("--var-p-threshold", type=float, default=0.05,
+                          "are considered indistinguishable (default: "
+                          "clustering.mean_p_threshold in --config, else 0.05)")
+    ap.add_argument("--var-p-threshold", type=float, default=None,
                      help="F-test p-value above which two windows' variances "
-                          "are considered indistinguishable")
+                          "are considered indistinguishable (default: "
+                          "clustering.var_p_threshold in --config, else 0.05)")
     ap.add_argument("--min-mean-fraction", type=float, default=1e-6,
                      help="windows with a lower mean normalized fraction across "
                           "references are treated as too sparsely covered by "
                           "LINE-1 reads (e.g. centromeric gaps) and excluded")
     ap.add_argument("--out", required=True, help="output long-format membership TSV")
     args = ap.parse_args()
+
+    clustering_cfg = load_config(args.config).get("clustering", {})
+    mean_p_threshold = args.mean_p_threshold
+    if mean_p_threshold is None:
+        mean_p_threshold = clustering_cfg.get("mean_p_threshold", 0.05)
+    var_p_threshold = args.var_p_threshold
+    if var_p_threshold is None:
+        var_p_threshold = clustering_cfg.get("var_p_threshold", 0.05)
 
     frames = []
     meta = None
@@ -114,8 +136,8 @@ def main():
                 np.where(var == 0, 1.0, 0.0),
             )
 
-            candidate = (chroms != chroms[i]) & (p_mean > args.mean_p_threshold) \
-                & (p_var > args.var_p_threshold)
+            candidate = (chroms != chroms[i]) & (p_mean > mean_p_threshold) \
+                & (p_var > var_p_threshold)
             candidate[i] = False
 
             members = window_ids[candidate]

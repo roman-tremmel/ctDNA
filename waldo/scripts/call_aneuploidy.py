@@ -44,6 +44,14 @@ import numpy as np
 import pandas as pd
 
 
+def load_config(config_path):
+    if not config_path:
+        return {}
+    import yaml
+    with open(config_path) as fh:
+        return yaml.safe_load(fh) or {}
+
+
 def map_windows_to_arms(windows_bed, arms_bed, min_overlap_frac=0.5):
     with tempfile.TemporaryDirectory() as tmpdir:
         out_path = Path(tmpdir) / "window_arm.bed"
@@ -101,39 +109,65 @@ def main():
     ap.add_argument("--counts", required=True, help="test sample window_counts.tsv")
     ap.add_argument("--clusters", required=True,
                      help="window_id/member_id membership TSV from build_window_clusters.py")
-    ap.add_argument("--windows-bed", required=True)
-    ap.add_argument("--arms-bed", required=True)
-    ap.add_argument("--excluded-arms", nargs="*", default=[])
-    ap.add_argument("--outlier-p-threshold", type=float, default=0.01,
+    ap.add_argument("--config",
+                     help="config.yaml to read reference.windows_bed/chrom_arms_bed, "
+                          "excluded_arms, calibration.outlier_p_threshold and "
+                          "score.arm_z_cutoff defaults from - CLI flags below "
+                          "override it if both are given")
+    ap.add_argument("--windows-bed", default=None)
+    ap.add_argument("--arms-bed", default=None)
+    ap.add_argument("--excluded-arms", nargs="*", default=None)
+    ap.add_argument("--outlier-p-threshold", type=float, default=None,
                      help="two-sided p-value below which a cluster member is "
-                          "trimmed as an outlier when estimating mu_i/sigma_i^2")
+                          "trimmed as an outlier when estimating mu_i/sigma_i^2 "
+                          "(default: calibration.outlier_p_threshold in --config, "
+                          "else 0.01)")
     ap.add_argument("--z-cutoff", type=float, default=None,
-                     help="flat |Z| cutoff for gain/loss calls. Prefer "
-                          "--threshold-table from calibrate_threshold.py for a "
-                          "per-arm, data-calibrated cutoff.")
+                     help="flat |Z| cutoff for gain/loss calls (default: "
+                          "score.arm_z_cutoff in --config if neither this nor "
+                          "--threshold-table is given). Prefer --threshold-table "
+                          "from calibrate_threshold.py for a per-arm, "
+                          "data-calibrated cutoff.")
     ap.add_argument("--threshold-table",
                      help="per-arm threshold TSV from calibrate_threshold.py "
                           "(columns: arm, gain_threshold, loss_threshold)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    if args.z_cutoff is None and not args.threshold_table:
-        ap.error("provide --z-cutoff or --threshold-table")
+    cfg = load_config(args.config)
+    windows_bed = args.windows_bed or cfg.get("reference", {}).get("windows_bed")
+    arms_bed = args.arms_bed or cfg.get("reference", {}).get("chrom_arms_bed")
+    if not windows_bed or not arms_bed:
+        ap.error("--windows-bed/--arms-bed required (or set reference.windows_bed/"
+                  "chrom_arms_bed in --config)")
+    excluded_arms = args.excluded_arms
+    if excluded_arms is None:
+        excluded_arms = cfg.get("excluded_arms", [])
+    outlier_p_threshold = args.outlier_p_threshold
+    if outlier_p_threshold is None:
+        outlier_p_threshold = cfg.get("calibration", {}).get("outlier_p_threshold", 0.01)
+    z_cutoff = args.z_cutoff
+    if z_cutoff is None and not args.threshold_table:
+        z_cutoff = cfg.get("score", {}).get("arm_z_cutoff")
+
+    if z_cutoff is None and not args.threshold_table:
+        ap.error("provide --z-cutoff, --threshold-table, or set score.arm_z_cutoff "
+                  "in --config")
 
     scaled, counts_df = scaled_reads(args.counts)
-    window_arm = map_windows_to_arms(args.windows_bed, args.arms_bed)
-    all_arms = sorted(set(window_arm.unique()) - set(args.excluded_arms))
+    window_arm = map_windows_to_arms(windows_bed, arms_bed)
+    all_arms = sorted(set(window_arm.unique()) - set(excluded_arms))
 
     members_by_window = (
         pd.read_csv(args.clusters, sep="\t").groupby("window_id")["member_id"]
         .apply(list).to_dict()
     )
-    moments = robust_cluster_moments(scaled, members_by_window, args.outlier_p_threshold)
+    moments = robust_cluster_moments(scaled, members_by_window, outlier_p_threshold)
 
     rows = []
     for window_id, (mu, var, n_members) in moments.items():
         arm = window_arm.get(window_id)
-        if arm is None or arm in args.excluded_arms:
+        if arm is None or arm in excluded_arms:
             continue
         r = scaled.get(window_id)
         if pd.isna(r):
@@ -158,8 +192,8 @@ def main():
         thresh = pd.read_csv(args.threshold_table, sep="\t").set_index("arm")
         arm_stats = arm_stats.join(thresh[["gain_threshold", "loss_threshold"]])
     else:
-        arm_stats["gain_threshold"] = args.z_cutoff
-        arm_stats["loss_threshold"] = -args.z_cutoff
+        arm_stats["gain_threshold"] = z_cutoff
+        arm_stats["loss_threshold"] = -z_cutoff
 
     arm_stats["call"] = np.select(
         [arm_stats["n_windows"] == 0,

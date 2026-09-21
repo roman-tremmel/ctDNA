@@ -27,8 +27,11 @@
 #     --output="$RUNDIR/logs/%x_%A_%a.out" --error="$RUNDIR/logs/%x_%A_%a.err" \
 #     "$REPO/waldo/scripts/score_samples_array.sbatch" \
 #     "$RUNDIR/samples.tsv" "$RUNDIR/results" "$RUNDIR/results/clusters.tsv" \
-#     "$RUNDIR/results/thresholds.tsv" "$REPO/waldo/resources/windows.500kb.hg38.bed" \
-#     "$REPO/waldo/resources/chrom_arms.hg38.bed" "$REPO/waldo/scripts"
+#     "$RUNDIR/results/thresholds.tsv" "$RUNDIR/config.yaml" "$REPO/waldo/scripts"
+#
+# reference.windows_bed, reference.chrom_arms_bed and excluded_arms come
+# from config.yaml (not separate positional arguments) - one place to
+# change them, matching every other pipeline setting.
 set -eo pipefail
 CONDA_ROOT="${CONDA_ROOT:-$HOME/miniforge3}"
 CONDA_ENV_NAME="${CONDA_ENV_NAME:-ctdna-aneuploidy}"
@@ -38,14 +41,12 @@ SAMPLE_SHEET="$1"
 RESULTS_DIR="$2"
 CLUSTERS="$3"
 THRESHOLDS="$4"
-WINDOWS_BED="$5"
-ARMS_BED="$6"
-SCRIPT_DIR="$7"
-EXCLUDED_ARMS=(chr13p chr14p chr15p chr21p chr22p chrYp chrYq)
+CONFIG="$5"
+SCRIPT_DIR="$6"
 
 if [[ -z "$SCRIPT_DIR" || ! -f "$SCRIPT_DIR/call_aneuploidy.py" ]]; then
-  echo "ERROR: 7th argument must be the waldo/scripts directory (got '$SCRIPT_DIR')" >&2
-  echo "e.g. sbatch ... score_samples_array.sbatch samples.tsv results clusters.tsv thresholds.tsv windows.bed arms.bed \"\$REPO/waldo/scripts\"" >&2
+  echo "ERROR: 6th argument must be the waldo/scripts directory (got '$SCRIPT_DIR')" >&2
+  echo "e.g. sbatch ... score_samples_array.sbatch samples.tsv results clusters.tsv thresholds.tsv config.yaml \"\$REPO/waldo/scripts\"" >&2
   exit 1
 fi
 
@@ -79,8 +80,6 @@ echo "[task $SLURM_ARRAY_TASK_ID] scoring $SAMPLE_ID"
 python3 "$SCRIPT_DIR/call_aneuploidy.py" \
   --counts "$RESULTS_DIR/$SAMPLE_ID/$SAMPLE_ID.window_counts.tsv" \
   --clusters "$CLUSTERS" \
-  --windows-bed "$WINDOWS_BED" \
-  --arms-bed "$ARMS_BED" \
-  --excluded-arms "${EXCLUDED_ARMS[@]}" \
+  --config "$CONFIG" \
   --threshold-table "$THRESHOLDS" \
   --out "$RESULTS_DIR/$SAMPLE_ID.arm_scores.tsv"

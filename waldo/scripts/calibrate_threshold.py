@@ -28,7 +28,8 @@ import sys
 
 import pandas as pd
 
-from call_aneuploidy import map_windows_to_arms, robust_cluster_moments, scaled_reads
+from call_aneuploidy import (load_config, map_windows_to_arms,
+                              robust_cluster_moments, scaled_reads)
 
 
 def arm_z_scores(counts_path, members_by_window, window_arm, excluded_arms, outlier_p):
@@ -59,17 +60,39 @@ def main():
     ap.add_argument("--counts", nargs="+", required=True,
                      help="window_counts.tsv for a panel of presumed-euploid samples")
     ap.add_argument("--clusters", required=True)
-    ap.add_argument("--windows-bed", required=True)
-    ap.add_argument("--arms-bed", required=True)
-    ap.add_argument("--excluded-arms", nargs="*", default=[])
-    ap.add_argument("--outlier-p-threshold", type=float, default=0.01)
-    ap.add_argument("--margin", type=float, default=4.0,
+    ap.add_argument("--config",
+                     help="config.yaml to read reference.windows_bed/chrom_arms_bed, "
+                          "excluded_arms and calibration.outlier_p_threshold/margin "
+                          "defaults from - CLI flags below override it if both are given")
+    ap.add_argument("--windows-bed", default=None)
+    ap.add_argument("--arms-bed", default=None)
+    ap.add_argument("--excluded-arms", nargs="*", default=None)
+    ap.add_argument("--outlier-p-threshold", type=float, default=None)
+    ap.add_argument("--margin", type=float, default=None,
                      help="Douville et al. 2018 use a margin of 4 (in Z-score units) "
-                          "beyond the panel's observed extremes")
+                          "beyond the panel's observed extremes (default: "
+                          "calibration.margin in --config, else 4.0)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    window_arm = map_windows_to_arms(args.windows_bed, args.arms_bed)
+    cfg = load_config(args.config)
+    windows_bed = args.windows_bed or cfg.get("reference", {}).get("windows_bed")
+    arms_bed = args.arms_bed or cfg.get("reference", {}).get("chrom_arms_bed")
+    if not windows_bed or not arms_bed:
+        ap.error("--windows-bed/--arms-bed required (or set reference.windows_bed/"
+                  "chrom_arms_bed in --config)")
+    excluded_arms = args.excluded_arms
+    if excluded_arms is None:
+        excluded_arms = cfg.get("excluded_arms", [])
+    calibration_cfg = cfg.get("calibration", {})
+    outlier_p_threshold = args.outlier_p_threshold
+    if outlier_p_threshold is None:
+        outlier_p_threshold = calibration_cfg.get("outlier_p_threshold", 0.01)
+    margin = args.margin
+    if margin is None:
+        margin = calibration_cfg.get("margin", 4.0)
+
+    window_arm = map_windows_to_arms(windows_bed, arms_bed)
     members_by_window = (
         pd.read_csv(args.clusters, sep="\t").groupby("window_id")["member_id"]
         .apply(list).to_dict()
@@ -77,8 +100,8 @@ def main():
 
     all_z = []
     for i, path in enumerate(args.counts):
-        z = arm_z_scores(path, members_by_window, window_arm, args.excluded_arms,
-                          args.outlier_p_threshold)
+        z = arm_z_scores(path, members_by_window, window_arm, excluded_arms,
+                          outlier_p_threshold)
         z.name = path
         all_z.append(z)
         print(f"  scored {i + 1}/{len(args.counts)} reference samples", file=sys.stderr)
@@ -88,11 +111,11 @@ def main():
         "n_reference_samples": z_matrix.count(axis=1),
         "observed_min_z": z_matrix.min(axis=1),
         "observed_max_z": z_matrix.max(axis=1),
-        "gain_threshold": z_matrix.max(axis=1) + args.margin,
-        "loss_threshold": z_matrix.min(axis=1) - args.margin,
+        "gain_threshold": z_matrix.max(axis=1) + margin,
+        "loss_threshold": z_matrix.min(axis=1) - margin,
     })
     thresholds.to_csv(args.out, sep="\t", index_label="arm")
-    print(f"Wrote per-arm thresholds (margin={args.margin}) to {args.out}")
+    print(f"Wrote per-arm thresholds (margin={margin}) to {args.out}")
 
     if (thresholds["n_reference_samples"] < 20).any():
         print("WARNING: fewer than 20 reference samples for some arms - the "

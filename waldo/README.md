@@ -357,9 +357,13 @@ sbatch --export=ALL,CONDA_ROOT="$CONDA_ROOT",CONDA_ENV_PATH="$CONDA_ENV_PATH" \
   "$REPO/waldo/scripts/run_step.sbatch" \
   python3 "$REPO/waldo/scripts/build_window_clusters.py" \
   --counts "$RUNDIR"/results/control_*/control_*.window_counts.tsv \
-  --mean-p-threshold 0.05 --var-p-threshold 0.05 \
+  --config "$RUNDIR/config.yaml" \
   --out "$RUNDIR/results/clusters.tsv"
 ```
+
+(`--mean-p-threshold`/`--var-p-threshold` default to `clustering.mean_p_threshold`/
+`clustering.var_p_threshold` in `config.yaml` - pass them explicitly only
+to override that for a one-off run.)
 
 **6. Calibrate per-arm significance thresholds from the same panel:**
 
@@ -370,12 +374,14 @@ sbatch --export=ALL,CONDA_ROOT="$CONDA_ROOT",CONDA_ENV_PATH="$CONDA_ENV_PATH" \
   python3 "$REPO/waldo/scripts/calibrate_threshold.py" \
   --counts "$RUNDIR"/results/control_*/control_*.window_counts.tsv \
   --clusters "$RUNDIR/results/clusters.tsv" \
-  --windows-bed "$REPO/waldo/resources/windows.500kb.hg38.bed" \
-  --arms-bed "$REPO/waldo/resources/chrom_arms.hg38.bed" \
-  --excluded-arms chr13p chr14p chr15p chr21p chr22p chrYp chrYq \
-  --margin 4.0 \
+  --config "$RUNDIR/config.yaml" \
   --out "$RUNDIR/results/thresholds.tsv"
 ```
+
+(`--windows-bed`/`--arms-bed`/`--excluded-arms`/`--margin` default to
+`reference.windows_bed`/`reference.chrom_arms_bed`/`excluded_arms`/
+`calibration.margin` in `config.yaml` - pass them explicitly only to
+override that for a one-off run.)
 
 **7. Call per-arm gains/losses for every sample:**
 
@@ -389,8 +395,7 @@ sbatch --array=1-$(wc -l < "$RUNDIR/samples.tsv") \
   --output="$RUNDIR/logs/%x_%A_%a.out" --error="$RUNDIR/logs/%x_%A_%a.err" \
   "$REPO/waldo/scripts/score_samples_array.sbatch" \
   "$RUNDIR/samples.tsv" "$RUNDIR/results" "$RUNDIR/results/clusters.tsv" \
-  "$RUNDIR/results/thresholds.tsv" "$REPO/waldo/resources/windows.500kb.hg38.bed" \
-  "$REPO/waldo/resources/chrom_arms.hg38.bed" "$REPO/waldo/scripts"
+  "$RUNDIR/results/thresholds.tsv" "$RUNDIR/config.yaml" "$REPO/waldo/scripts"
 ```
 
 This produces `$RUNDIR/results/<sample>.arm_scores.tsv` for every
@@ -402,7 +407,7 @@ excludes the reference rows' line numbers in `samples.tsv`.
 (For a single ad-hoc sample instead of the whole sheet, use
 `run_step.sbatch` directly with a literal sample name in place of
 `<sample>`:
-`... run_step.sbatch python3 call_aneuploidy.py --counts "$RUNDIR/results/<sample>/<sample>.window_counts.tsv" --clusters "$RUNDIR/results/clusters.tsv" --windows-bed "$REPO/waldo/resources/windows.500kb.hg38.bed" --arms-bed "$REPO/waldo/resources/chrom_arms.hg38.bed" --excluded-arms chr13p chr14p chr15p chr21p chr22p chrYp chrYq --threshold-table "$RUNDIR/results/thresholds.tsv" --out "$RUNDIR/results/<sample>.arm_scores.tsv"`.)
+`... run_step.sbatch python3 call_aneuploidy.py --counts "$RUNDIR/results/<sample>/<sample>.window_counts.tsv" --clusters "$RUNDIR/results/clusters.tsv" --config "$RUNDIR/config.yaml" --threshold-table "$RUNDIR/results/thresholds.tsv" --out "$RUNDIR/results/<sample>.arm_scores.tsv"`.)
 
 **8. Optional: train/apply the SVM genome-wide classifier**, once you
 have labeled samples (per the paper, only meaningful for samples where

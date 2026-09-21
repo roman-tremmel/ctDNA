@@ -55,14 +55,30 @@ def read_baseline_meta(baseline_path):
     return meta
 
 
+def load_config(config_path):
+    if not config_path:
+        return {}
+    import yaml
+    with open(config_path) as fh:
+        return yaml.safe_load(fh) or {}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                   formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--counts", required=True)
     ap.add_argument("--baseline", required=True)
-    ap.add_argument("--cutoff", type=float, default=5.0)
+    ap.add_argument("--config",
+                     help="config.yaml to read score.high_cutoff's default from - "
+                          "--cutoff below overrides it if both are given")
+    ap.add_argument("--cutoff", type=float, default=None,
+                     help="default: score.high_cutoff in --config, else 5.0")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+
+    cutoff = args.cutoff
+    if cutoff is None:
+        cutoff = load_config(args.config).get("score", {}).get("high_cutoff", 5.0)
 
     sample = pd.read_csv(args.counts, sep="\t").set_index("arm")
     baseline = pd.read_csv(args.baseline, sep="\t", comment="#").set_index("arm")
@@ -81,7 +97,7 @@ def main():
 
     raw_score = included["z_squared"].sum()
     score = (raw_score - baseline_meta["raw_score_mean"]) / baseline_meta["raw_score_sd"]
-    is_high = score >= args.cutoff
+    is_high = score >= cutoff
 
     out_df = included[["raw_count", "total_reads", "normalized_fraction",
                         "mean", "sd", "z_score", "z_squared"]].sort_values(
@@ -94,10 +110,10 @@ def main():
         fh.write(f"# control_raw_score_mean\t{baseline_meta['raw_score_mean']:.4f}\n")
         fh.write(f"# control_raw_score_sd\t{baseline_meta['raw_score_sd']:.4f}\n")
         fh.write(f"# aneuploidy_score\t{score:.4f}\n")
-        fh.write(f"# high (>= {args.cutoff})\t{is_high}\n")
+        fh.write(f"# high (>= {cutoff})\t{is_high}\n")
 
     print(f"Aneuploidy score: {score:.3f}  (raw chi2 sum={raw_score:.1f}, "
-          f"cutoff={args.cutoff}, high={is_high})")
+          f"cutoff={cutoff}, high={is_high})")
     print("Top contributing arms:")
     print(out_df.head(5).to_string())
 

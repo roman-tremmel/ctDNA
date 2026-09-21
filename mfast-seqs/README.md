@@ -288,8 +288,12 @@ sbatch --array=1-$(wc -l < "$RUNDIR/samples.tsv") \
   --output="$RUNDIR/logs/%x_%A_%a.out" --error="$RUNDIR/logs/%x_%A_%a.err" \
   "$REPO/mfast-seqs/scripts/score_samples_array.sbatch" \
   "$RUNDIR/samples.tsv" "$RUNDIR/results" "$RUNDIR/results/baseline.tsv" \
-  5.0 "$REPO/mfast-seqs/scripts"
+  "$RUNDIR/config.yaml" "$REPO/mfast-seqs/scripts"
 ```
+
+The cutoff (`--cutoff` in `compute_aneuploidy_score.py`) defaults to
+`score.high_cutoff` in `config.yaml` - edit it there, not on the command
+line, so it stays consistent across every sample/run.
 
 This produces `$RUNDIR/results/<sample>.aneuploidy.tsv` for every
 sample, controls included - scoring a control against its own baseline
@@ -300,4 +304,4 @@ excludes the control rows' line numbers in `samples.tsv`.
 (For a single ad-hoc sample instead of the whole sheet, use
 `run_step.sbatch` directly with a literal sample name in place of
 `<sample>`:
-`... run_step.sbatch python3 compute_aneuploidy_score.py --counts "$RUNDIR/results/<sample>/<sample>.arm_counts.tsv" --baseline "$RUNDIR/results/baseline.tsv" --cutoff 5.0 --out "$RUNDIR/results/<sample>.aneuploidy.tsv"`.)
+`... run_step.sbatch python3 compute_aneuploidy_score.py --counts "$RUNDIR/results/<sample>/<sample>.arm_counts.tsv" --baseline "$RUNDIR/results/baseline.tsv" --config "$RUNDIR/config.yaml" --out "$RUNDIR/results/<sample>.aneuploidy.tsv"`.)
