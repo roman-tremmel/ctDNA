@@ -172,15 +172,20 @@ repo (static, deterministic) - nothing to build for it.
 
 **3. Your `config.yaml` (once, outside the git clone):**
 
+This is the same shared config used by `waldo/` - one file, one copy. If
+you're also running `waldo/`, reuse the `$RUNDIR/config.yaml` you
+already made there instead of copying again.
+
 ```bash
-cp "$REPO/mfast-seqs/config/config.example.yaml" "$RUNDIR/config.yaml"
+cp "$REPO/config/config.example.yaml" "$RUNDIR/config.yaml"
 ```
 
 Edit `$RUNDIR/config.yaml` (never the tracked `config.example.yaml`):
 - `reference.fasta` -> your BWA index prefix (site-wide, or the one from step 2)
 - `reference.chrom_arms_bed` -> `$REPO/mfast-seqs/resources/chrom_arms.hg38.bed`
 - `reference.line1_bed` -> `$RUNDIR/resources/line1_elements.hg38.bed`
-- everything else has sensible defaults already filled in
+- everything else has sensible defaults already filled in (including
+  `waldo/`-only keys, which this pipeline simply ignores)
 
 **4. Run every sample (controls and cases alike):**
 

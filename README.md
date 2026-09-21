@@ -88,13 +88,15 @@ in under two minutes, no root needed at any step.
 
 ## Nothing is ever written inside the git clone
 
-Both `mfast-seqs/config/config.yaml` and `waldo/config/config.yaml`
-don't exist in this repo on purpose - only `config.example.yaml` does.
-**Copy it to an external run directory and edit the copy there**; the
-same goes for the reference genome, the downloaded LINE-1 BED, results,
-logs, and sample sheets. This way `git pull` never fights your local
-setup. Each subproject's README has a complete "How to run" section at
-the bottom with the exact commands
+`config/config.yaml` doesn't exist in this repo on purpose - only
+[`config/config.example.yaml`](config/config.example.yaml) does. It's a
+**single shared config for both pipelines** (they read the same FASTQ
+preprocessing and reference settings; pipeline-specific keys are simply
+ignored by the other pipeline). **Copy it to an external run directory
+and edit the copy there**; the same goes for the reference genome, the
+downloaded LINE-1 BED, results, logs, and sample sheets. This way
+`git pull` never fights your local setup. Each subproject's README has
+a complete "How to run" section at the bottom with the exact commands
 ([`mfast-seqs/README.md`](mfast-seqs/README.md#how-to-run),
 [`waldo/README.md`](waldo/README.md#how-to-run)) - start there.
 
@@ -138,9 +140,17 @@ machine than the offline cluster if needed:
 ## Repository layout
 
 ```
+config/       shared config template (config.example.yaml) for both pipelines
 mfast-seqs/   arm-level, between-sample panel-of-normals pipeline
 waldo/        window/cluster-based, within-sample pipeline + SVM layer
 ```
 
-Each has its own `config/`, `scripts/`, `resources/`, `tests/`, and
-`README.md` - they can be copied/deployed independently of one another.
+Each pipeline has its own `scripts/`, `resources/`, `tests/`, and
+`README.md`, and can be copied/deployed independently of one another -
+`resources/` in particular duplicates a few small, static, byte-identical
+files (e.g. `chrom_arms.hg38.bed`) rather than sharing them, precisely so
+that copying just `mfast-seqs/` or just `waldo/` elsewhere still works.
+The top-level `config/` is the one intentional exception: both pipelines
+read the same site-specific settings (reference genome, primer, QC
+thresholds), so keeping that in sync as two separate files would just
+invite drift.
