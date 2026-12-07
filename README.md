@@ -145,6 +145,56 @@ rule out the most common *technical* alternative explanation - a sample
 with normal mapping/duplicate rates got its aneuploidy score from its
 actual read depth distribution, not from an alignment problem.
 
+## Quality control: raw FASTQ (FastQC/MultiQC, including R2)
+
+Both pipelines only ever process R1 (this is a single-end assay by
+design - see `mfast-seqs/scripts/make_sample_sheet.sh`'s header
+comment), so a problem specific to R2, or to the raw reads before any
+trimming/alignment, never shows up anywhere else in this repo's output.
+Run this whenever you need to check read quality itself - e.g. before
+trusting an unusual result, or when a sequencing run looks off.
+
+**1. FastQC on R1 and its R2 mate for every sample:**
+
+```bash
+mkdir -p "$RUNDIR"/qc/fastqc
+sbatch --array=1-$(wc -l < "$RUNDIR/samples.tsv") \
+  --export=ALL,CONDA_ROOT="$CONDA_ROOT",CONDA_ENV_PATH="$CONDA_ENV_PATH" \
+  --output="$RUNDIR/logs/%x_%A_%a.out" --error="$RUNDIR/logs/%x_%A_%a.err" \
+  "$REPO/qc/run_fastqc_array.sbatch" \
+  "$RUNDIR/samples.tsv" "$RUNDIR/qc/fastqc"
+```
+
+R2 is derived from each sample's R1 path in `samples.tsv` by swapping
+`_R1_` for `_R2_` (standard bcl2fastq naming) - a missing R2 file warns
+and skips just that read, it doesn't fail the array.
+
+**2. Aggregate across samples with MultiQC (one job, not an array):**
+
+```bash
+sbatch --export=ALL,CONDA_ROOT="$CONDA_ROOT",CONDA_ENV_PATH="$CONDA_ENV_PATH" \
+  --output="$RUNDIR/logs/%x_%j.out" --error="$RUNDIR/logs/%x_%j.err" \
+  "$REPO/qc/run_step.sbatch" \
+  multiqc "$RUNDIR/qc/fastqc" --outdir "$RUNDIR/qc/fastqc"
+```
+
+**3. Or skip straight to the R1-vs-R2 comparison this was built to
+answer, as one TSV instead of N*2 HTML reports:**
+
+```bash
+sbatch --export=ALL,CONDA_ROOT="$CONDA_ROOT",CONDA_ENV_PATH="$CONDA_ENV_PATH" \
+  --output="$RUNDIR/logs/%x_%j.out" --error="$RUNDIR/logs/%x_%j.err" \
+  "$REPO/qc/run_step.sbatch" \
+  python3 "$REPO/qc/summarize_fastqc.py" \
+  --fastqc-dir "$RUNDIR/qc/fastqc" --out "$RUNDIR/qc/fastqc_summary.tsv"
+```
+
+One row per sample/read, with total read count, %GC, mean Phred quality
+in the first vs. last 10% of cycles (the standard way to see 3'-end
+quality decay without eyeballing a plot), and FastQC's own pass/warn/fail
+call on per-base quality, adapter content, and overrepresented
+sequences. Sort/filter by `read` to compare R1 against R2 directly.
+
 ## Running on an air-gapped / offline HPC cluster
 
 Neither pipeline's analysis scripts make any network calls - once a

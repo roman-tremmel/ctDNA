@@ -13,3 +13,5 @@ dependencies:
   - scipy
   - pyyaml
   - pysam
+  - fastqc
+  - multiqc

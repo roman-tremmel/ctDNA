@@ -15,3 +15,5 @@ dependencies:
   - pysam
   - scikit-learn
   - joblib
+  - fastqc
+  - multiqc
