@@ -12,6 +12,11 @@ for each sample/read pair reports:
     without eyeballing a plot
   - pass/warn/fail status FastQC itself assigned to the quality,
     adapter-content and overrepresented-sequences modules
+  - the single most frequent overrepresented sequence itself (and its
+    %, and FastQC's own guess at its source) - the status alone says
+    R1/R2 differ, this says what's actually there (e.g. a poly-G tail,
+    common on two-channel Illumina instruments, would show up here as
+    a long high-G sequence with no adapter match)
 
 One row per (sample, read) - group by sample and compare the R1/R2 rows
 directly in the output TSV.
@@ -58,6 +63,20 @@ def parse_fastqc_data(path):
             first_q = sum(means[:n]) / n
             last_q = sum(means[-n:]) / n
 
+    top_seq = top_pct = top_source = None
+    if "Overrepresented sequences" in modules:
+        _, body = modules["Overrepresented sequences"]
+        entries = []
+        for line in body.splitlines():
+            if not line.strip() or line.startswith("#"):
+                continue
+            cols = line.split("\t")
+            if len(cols) >= 4:
+                entries.append((cols[0], float(cols[2]), cols[3]))
+        if entries:
+            entries.sort(key=lambda e: e[1], reverse=True)
+            top_seq, top_pct, top_source = entries[0]
+
     def status(module):
         return modules.get(module, ("missing", ""))[0]
 
@@ -70,6 +89,9 @@ def parse_fastqc_data(path):
         "per_base_quality_status": status("Per base sequence quality"),
         "adapter_content_status": status("Adapter Content"),
         "overrepresented_seqs_status": status("Overrepresented sequences"),
+        "top_overrepresented_seq": top_seq,
+        "top_overrepresented_pct": round(top_pct, 3) if top_pct is not None else None,
+        "top_overrepresented_source": top_source,
     }
 
 
