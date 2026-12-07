@@ -49,6 +49,19 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
+    if len(args.counts) < 3:
+        raise SystemExit(
+            f"ERROR: only {len(args.counts)} control sample(s) given - the "
+            "leave-one-out raw-score calculation below needs at least 2 OTHER "
+            "controls per control to get a defined (non-NaN) per-arm SD. With "
+            "fewer than 3 controls total, every control's leave-one-out SD is "
+            "NaN for every arm, its squared-Z sum silently collapses to 0.0 "
+            "(pandas sums an all-NaN Series as 0, not NaN), and "
+            "raw_score_mean/raw_score_sd both end up exactly 0 - which makes "
+            "every sample's final aneuploidy_score compute as +-inf downstream, "
+            "regardless of its real signal. Add more controls before building "
+            "a baseline."
+        )
     if len(args.counts) < 10:
         print(f"WARNING: only {len(args.counts)} control samples given; "
               "the paper's approach and general practice for panel-of-normals "
@@ -88,11 +101,31 @@ def main():
         loo_mean = others.mean(axis=1)
         loo_sd = others.std(axis=1, ddof=1)
         z = (matrix.loc[included_arms, col] - loo_mean[included_arms]) / loo_sd[included_arms]
-        raw_scores.append((z ** 2).sum())
+        # skipna=False: a NaN arm (e.g. zero leave-one-out SD) must surface as
+        # a NaN raw score, not silently sum away to a smaller/zero score.
+        raw_scores.append((z ** 2).sum(skipna=False))
     raw_scores = pd.Series(raw_scores, index=matrix.columns)
+
+    if raw_scores.isna().any():
+        bad = list(raw_scores.index[raw_scores.isna()])
+        raise SystemExit(
+            f"ERROR: leave-one-out raw score is NaN for control(s) {bad} - "
+            "at least one included arm has zero variance across the OTHER "
+            "controls for that leave-one-out fold. Add more/more-diverse "
+            "controls, or check those controls' arm_counts.tsv for "
+            "duplicated/identical values."
+        )
 
     raw_score_mean = raw_scores.mean()
     raw_score_sd = raw_scores.std(ddof=1)
+    if raw_score_sd == 0:
+        raise SystemExit(
+            "ERROR: raw_score_sd computed as exactly 0 across the control "
+            "panel's leave-one-out raw scores - every sample's final "
+            "aneuploidy_score would divide by this and come out as +-inf. "
+            "This panel is too small/uniform to use as a baseline; add more "
+            "controls."
+        )
     print(f"Control panel's own (leave-one-out) raw scores: "
           f"mean={raw_score_mean:.2f}, sd={raw_score_sd:.2f}, "
           f"range=[{raw_scores.min():.2f}, {raw_scores.max():.2f}]", file=sys.stderr)
