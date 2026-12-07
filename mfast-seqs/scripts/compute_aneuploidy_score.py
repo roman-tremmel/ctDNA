@@ -44,7 +44,10 @@ def read_baseline_meta(baseline_path):
         for line in fh:
             if line.startswith("#"):
                 key, _, value = line[1:].strip().partition("\t")
-                meta[key.strip()] = float(value)
+                try:
+                    meta[key.strip()] = float(value)
+                except ValueError:
+                    meta[key.strip()] = value  # e.g. raw_score_method, not numeric
     missing = {"raw_score_mean", "raw_score_sd"} - meta.keys()
     if missing:
         raise SystemExit(
@@ -83,6 +86,11 @@ def main():
     sample = pd.read_csv(args.counts, sep="\t").set_index("arm")
     baseline = pd.read_csv(args.baseline, sep="\t", comment="#").set_index("arm")
     baseline_meta = read_baseline_meta(args.baseline)
+    if baseline_meta.get("raw_score_method") == "theoretical_chi2":
+        print("WARNING: this baseline's raw_score_mean/sd are analytic "
+              "(--theoretical-null), not estimated from a real control panel - "
+              "treat this score as preliminary (see build_control_baseline.py's "
+              "--theoretical-null help for why).", file=sys.stderr)
 
     merged = sample.join(baseline, how="inner", rsuffix="_baseline")
     if len(merged) != len(baseline):

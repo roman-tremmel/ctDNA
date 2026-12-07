@@ -276,6 +276,16 @@ panel's own (leave-one-out) raw scores: ..." line) - scores computed
 against an old-format baseline will error out, since
 `compute_aneuploidy_score.py` now requires it.
 
+With fewer than 3 controls, this errors out on purpose (leave-one-out
+needs 2 "others" per fold for a defined per-arm SD; below that, scores
+would silently come out as `inf` - see the script's error message). For
+a preliminary look with too few controls, pass `--theoretical-null` to
+set the second level's mean/SD analytically (chi-square null) instead
+of estimating it from the panel - every score produced this way is
+marked `high` more liberally than a real, properly sized panel would
+give, since it assumes the chromosome arms are independent; treat it as
+provisional, not as a substitute for a real control cohort.
+
 **6. Score every sample against that baseline:**
 
 Same array-over-`samples.tsv` pattern as step 4, not a one-sample-at-a-time
