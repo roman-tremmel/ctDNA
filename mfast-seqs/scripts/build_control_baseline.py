@@ -28,8 +28,10 @@ Z-scores use the mean/SD of the OTHER controls, not including itself),
 to avoid the downward bias of scoring a sample against a baseline that
 already includes it. This needs at least 3 controls total (2 "others"
 per leave-one-out fold, the minimum for a defined per-arm SD) - below
-that, pass --theoretical-null instead of adding a 3rd control you don't
-have (see that flag's help text for what it trades away).
+that, this script automatically falls back to an analytic (chi-square)
+null instead of the empirical one (see --theoretical-null below for
+what that trades away); it never silently produces the +-inf scores
+that an undefined leave-one-out SD used to cause.
 
 Usage:
     build_control_baseline.py \
@@ -51,37 +53,30 @@ def main():
                      help="arm_counts.tsv files produced by count_reads_by_arm.py, "
                           "one per healthy control sample")
     ap.add_argument("--theoretical-null", action="store_true",
-                     help="skip the empirical leave-one-out raw-score calculation "
-                          "(which needs >=3 controls) and instead set "
-                          "raw_score_mean/raw_score_sd analytically, from the "
-                          "null-hypothesis chi-square distribution of a sum of k "
-                          "squared standard-normal Z-scores (mean=k, sd=sqrt(2k), "
-                          "k=number of included arms). This assumes the arms' "
-                          "Z-scores are independent - real batch/technical "
+                     help="force the analytic (chi-square) null below even with "
+                          ">=3 controls. Automatic below 3 controls regardless of "
+                          "this flag (the empirical leave-one-out calculation is "
+                          "undefined there - see the module docstring). Sets "
+                          "raw_score_mean/raw_score_sd analytically (mean=k, "
+                          "sd=sqrt(2k), k=number of included arms) instead of "
+                          "estimating them from the panel. This assumes the "
+                          "arms' Z-scores are independent - real batch/technical "
                           "correlation between arms makes the true null variance "
                           "larger than this, so a cutoff crossing here is less "
-                          "trustworthy than one from a real, large control panel. "
-                          "Use only as a preliminary estimate with too few "
-                          "controls for the empirical calculation (<3); the "
-                          "per-arm mean/SD (level 1) still comes from --counts "
-                          "and is still noisy with few controls regardless.")
+                          "trustworthy than one from a real, large control panel.")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    if len(args.counts) < 3 and not args.theoretical_null:
-        raise SystemExit(
-            f"ERROR: only {len(args.counts)} control sample(s) given - the "
-            "leave-one-out raw-score calculation below needs at least 2 OTHER "
-            "controls per control to get a defined (non-NaN) per-arm SD. With "
-            "fewer than 3 controls total, every control's leave-one-out SD is "
-            "NaN for every arm, its squared-Z sum silently collapses to 0.0 "
-            "(pandas sums an all-NaN Series as 0, not NaN), and "
-            "raw_score_mean/raw_score_sd both end up exactly 0 - which makes "
-            "every sample's final aneuploidy_score compute as +-inf downstream, "
-            "regardless of its real signal. Add more controls before building "
-            "a baseline, or pass --theoretical-null for a preliminary, "
-            "analytically-derived score instead (see --help)."
-        )
+    use_theoretical_null = args.theoretical_null
+    if len(args.counts) < 3 and not use_theoretical_null:
+        print(f"WARNING: only {len(args.counts)} control sample(s) given - the "
+              "empirical leave-one-out raw-score calculation needs at least 2 "
+              "OTHER controls per control for a defined per-arm SD, so it is "
+              "undefined here. Falling back to an analytic (chi-square) null "
+              "automatically (see --theoretical-null in --help for what this "
+              "trades away); baseline.tsv is marked accordingly.",
+              file=sys.stderr)
+        use_theoretical_null = True
     if len(args.counts) < 10:
         print(f"WARNING: only {len(args.counts)} control samples given; "
               "the paper's approach and general practice for panel-of-normals "
@@ -114,15 +109,15 @@ def main():
               "Z-scores for these arms will be undefined (NaN/inf) downstream.",
               file=sys.stderr)
 
-    if args.theoretical_null:
+    if use_theoretical_null:
         # Analytic null: a sum of k squared iid standard-normal Z-scores is
         # chi-square(k) distributed - mean=k, variance=2k. No leave-one-out,
         # no empirical control-panel requirement for this level.
         k = len(included_arms)
         raw_score_mean = float(k)
         raw_score_sd = math.sqrt(2 * k)
-        print(f"WARNING: --theoretical-null in use - raw_score_mean/sd set "
-              f"analytically (chi-square({k}): mean={raw_score_mean:.2f}, "
+        print(f"WARNING: using the analytic null - raw_score_mean/sd set "
+              f"(chi-square({k}): mean={raw_score_mean:.2f}, "
               f"sd={raw_score_sd:.2f}), NOT estimated from this control panel. "
               "This assumes independent arms; real correlated technical noise "
               "makes the true null variance larger, so treat any 'high' call "
@@ -169,7 +164,7 @@ def main():
     with open(args.out, "a") as fh:
         fh.write(f"# raw_score_mean\t{raw_score_mean:.6f}\n")
         fh.write(f"# raw_score_sd\t{raw_score_sd:.6f}\n")
-        fh.write(f"# raw_score_method\t{'theoretical_chi2' if args.theoretical_null else 'empirical_loo'}\n")
+        fh.write(f"# raw_score_method\t{'theoretical_chi2' if use_theoretical_null else 'empirical_loo'}\n")
 
     print(f"Wrote baseline for {len(baseline)} arms from {len(frames)} controls to {args.out}")
 
